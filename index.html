@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>지뢰 찾기 9x9 (Yellow Numbers On)</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #1a1a1a;
+            color: white;
+            font-family: 'Segoe UI', sans-serif;
+            padding: 20px;
+        }
+        .board-container {
+            margin-bottom: 40px;
+            text-align: center;
+        }
+        .board {
+            display: grid;
+            gap: 0;
+            border: 3px solid #333;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            margin-top: 10px;
+        }
+        .cell {
+            width: 35px;
+            height: 35px;
+            background-color: #ddd;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            font-size: 18px;
+            color: #000;
+            border: 1px solid #bbb;
+            box-sizing: border-box;
+            cursor: pointer; /* 클릭 가능하다는 표시 */
+        }
+        .highlight {
+            background-color: #ffd600 !important; 
+            border: 1px solid #ffab00 !important;
+        }
+        .mine {
+            background-color: #ff8a80;
+        }
+        button {
+            margin-bottom: 20px;
+            padding: 10px 20px;
+            font-size: 1rem;
+            cursor: pointer;
+            background-color: #444;
+            color: #fff;
+            border: 1px solid #666;
+            border-radius: 4px;
+        }
+        button:hover { background-color: #555; }
+        h3 { margin: 10px 0; color: #aaa; }
+    </style>
+</head>
+<body>
+
+    <button onclick="generateAll()">새로운 맵 및 템플릿 생성</button>
+
+    <!-- 1. 실제 게임 보드 -->
+    <div class="board-container">
+        <h3>실제 게임 보드 (Full Data)</h3>
+        <div id="gameBoard" class="board"></div>
+    </div>
+
+    <hr style="width: 100%; border: 0.5px solid #333;">
+
+    <!-- 2. 빈 템플릿 보드 (노란색 숫지만 표시) -->
+    <div class="board-container">
+        <h3>빈 템플릿 (노란색 구역 숫자 포함 - 빈 칸 클릭시 영구 표시)</h3>
+        <div id="templateBoard" class="board"></div>
+    </div>
+
+    <script>
+        const ROWS = 9;
+        const COLS = 9;
+        const SAFE_SIZE = 3; 
+        const MAX_NUMBER = 3;
+        const INITIAL_MINE_COUNT = 15;
+        const COLORS = ['', '#0000FF', '#008000', '#FF0000'];
+
+        function generateAll() {
+            const boardData = generateBoardData();
+            renderBoard('gameBoard', boardData, false);
+            renderBoard('templateBoard', boardData, true);
+        }
+
+        function generateBoardData() {
+            let boardData = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+            const sR = 3, sC = 3;
+
+            let placedMines = 0;
+            while (placedMines < INITIAL_MINE_COUNT) {
+                let r = Math.floor(Math.random() * ROWS);
+                let c = Math.floor(Math.random() * COLS);
+                if (r >= sR && r < sR + SAFE_SIZE && c >= sC && c < sC + SAFE_SIZE) continue;
+                if (boardData[r][c] !== 'M' && canPlaceMine(boardData, r, c)) {
+                    boardData[r][c] = 'M';
+                    placedMines++;
+                }
+            }
+
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (boardData[r][c] !== 'M' && countMines(boardData, r, c) === 0) {
+                        fillZero(boardData, r, c, sR, sC);
+                    }
+                }
+            }
+            return boardData;
+        }
+
+        function renderBoard(targetId, data, isTemplate) {
+            const container = document.getElementById(targetId);
+            container.innerHTML = '';
+            container.style.gridTemplateColumns = `repeat(${COLS}, 35px)`;
+            const sR = 3, sC = 3;
+
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    
+                    const isSafeZone = r >= sR && r < sR + SAFE_SIZE && c >= sC && c < sC + SAFE_SIZE;
+                    if (isSafeZone) cell.classList.add('highlight');
+
+                    if (!isTemplate) {
+                        // 실제 보드: 모든 정보 표시
+                        if (data[r][c] === 'M') {
+                            cell.textContent = '💣';
+                            cell.classList.add('mine');
+                        } else {
+                            const count = countMines(data, r, c);
+                            cell.textContent = count;
+                            cell.style.color = COLORS[count] || '#000';
+                        }
+                    } else {
+                        // 템플릿 보드: 노란색 칸인 경우만 숫자 표시, 나머지는 빈칸
+                        if (isSafeZone) {
+                            const count = countMines(data, r, c);
+                            cell.textContent = count;
+                            cell.style.color = COLORS[count] || '#000';
+                        } else {
+                            cell.textContent = '';
+                            
+                            // [수정] 빈 칸 클릭 시 영구적으로 숫자를 밝히는 이벤트 추가
+                            cell.addEventListener('click', () => {
+                                revealCellPermanently(cell, data, r, c);
+                            });
+                        }
+                    }
+                    container.appendChild(cell);
+                }
+            }
+        }
+
+        // --- 칸에 직접 숫자를 채우고 유지하는 로직 ---
+        function revealCellPermanently(cellElement, data, r, c) {
+            if (data[r][c] === 'M') {
+                cellElement.textContent = '💣';
+                cellElement.classList.add('mine');
+            } else {
+                const count = countMines(data, r, c);
+                cellElement.textContent = count;
+                cellElement.style.color = COLORS[count] || '#000';
+            }
+        }
+
+        // --- 유틸리티 함수들 (동일) ---
+        function fillZero(board, r, c, sR, sC) {
+            let directions = [];
+            for(let dr=-1; dr<=1; dr++) for(let dc=-1; dc<=1; dc++) if(dr!==0 || dc!==0) directions.push([dr, dc]);
+            directions.sort(() => Math.random() - 0.5);
+            for (let [dr, dc] of directions) {
+                let nr = r + dr, nc = c + dc;
+                if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+                    if (board[nr][nc] !== 'M' && !(nr >= sR && nr < sR + SAFE_SIZE && nc >= sC && nc < sC + SAFE_SIZE) && canPlaceMine(board, nr, nc)) {
+                        board[nr][nc] = 'M';
+                        return;
+                    }
+                }
+            }
+        }
+
+        function canPlaceMine(board, r, c) {
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    if (dr === 0 && dc === 0) continue;
+                    let nr = r + dr, nc = c + dc;
+                    if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+                        if (countMines(board, nr, nc) >= MAX_NUMBER) return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        function countMines(board, r, c) {
+            let count = 0;
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    let nr = r + dr, nc = c + dc;
+                    if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && board[nr][nc] === 'M') count++;
+                }
+            }
+            return count;
+        }
+
+        generateAll();
+    </script>
+</body>
+</html>
